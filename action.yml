@@ -1,0 +1,29 @@
+name: iamlint
+description: Lint AWS IAM policy JSON for risky permissions and produce a SARIF report.
+author: Batuhan Ekinci
+inputs:
+  paths:
+    description: Space-separated policy files or directories.
+    required: true
+  fail-on:
+    description: low, medium, high, critical or never.
+    default: high
+  sarif-file:
+    description: Where to write the SARIF report.
+    default: iamlint.sarif
+runs:
+  using: composite
+  steps:
+    - name: Install iamlint
+      shell: bash
+      run: python3 -m pip install --quiet "$GITHUB_ACTION_PATH"
+    - name: Lint policies
+      shell: bash
+      # Inputs go through the environment so they are never interpreted as shell code.
+      env:
+        IAMLINT_PATHS: ${{ inputs.paths }}
+        IAMLINT_FAIL_ON: ${{ inputs.fail-on }}
+        IAMLINT_SARIF: ${{ inputs.sarif-file }}
+      run: |
+        read -r -a paths <<< "$IAMLINT_PATHS"
+        python3 -m iamlint "${paths[@]}" --format sarif --output "$IAMLINT_SARIF" --fail-on "$IAMLINT_FAIL_ON"

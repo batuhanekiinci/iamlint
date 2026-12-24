@@ -1,0 +1,17 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "UpdateOneFunction",
+      "Effect": "Allow",
+      "Action": ["lambda:GetFunction", "lambda:UpdateFunctionConfiguration"],
+      "Resource": "arn:aws:lambda:eu-central-1:111122223333:function:orders-api"
+    },
+    {
+      "Sid": "Artifacts",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": "arn:aws:s3:::example-artifacts/orders-api/*"
+    }
+  ]
+}

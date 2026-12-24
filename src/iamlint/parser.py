@@ -1,0 +1,92 @@
+"""Load IAM policy JSON and remember the source line of every statement."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from .models import Policy, Statement, as_list
+
+# Keys under which AWS CLI / API responses nest the actual policy document.
+_WRAPPER_PATHS = (
+    ("PolicyVersion", "Document"),
+    ("Role", "AssumeRolePolicyDocument"),
+    ("PolicyDocument",),
+    ("Policy",),
+)
+
+_STATEMENT_KEY = re.compile(r'"Statement"\s*:\s*')
+
+
+class PolicyError(ValueError):
+    """The input is not a readable IAM policy document."""
+
+
+def _unwrap(document: Any) -> Any:
+    for path in _WRAPPER_PATHS:
+        node = document
+        for key in path:
+            node = node.get(key) if isinstance(node, dict) else None
+        if isinstance(node, str):  # `get-bucket-policy` returns an encoded string
+            try:
+                node = json.loads(node)
+            except json.JSONDecodeError:
+                continue
+        if isinstance(node, dict) and "Statement" in node:
+            return node
+    return document
+
+
+def _statement_lines(text: str) -> list[int]:
+    """Return the 1-based line on which each entry of `Statement` starts.
+
+    Returns an empty list when the position cannot be determined (for example when
+    the document is nested as an escaped string).
+    """
+    match = _STATEMENT_KEY.search(text)
+    if not match:
+        return []
+    position = match.end()
+    if not text.startswith("[", position):
+        return [text.count("\n", 0, position) + 1]
+
+    decoder = json.JSONDecoder()
+    lines: list[int] = []
+    position += 1
+    while position < len(text):
+        while position < len(text) and text[position] in " \t\r\n,":
+            position += 1
+        if position >= len(text) or text[position] == "]":
+            break
+        lines.append(text.count("\n", 0, position) + 1)
+        try:
+            _, position = decoder.raw_decode(text, position)
+        except json.JSONDecodeError:
+            break
+    return lines
+
+
+def parse_policy(text: str, source: str) -> Policy:
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise PolicyError(f"{source}: invalid JSON (line {error.lineno}: {error.msg})") from error
+
+    document = _unwrap(document)
+    if not isinstance(document, dict) or "Statement" not in document:
+        raise PolicyError(f"{source}: not an IAM policy (no 'Statement' element)")
+
+    lines = _statement_lines(text)
+    statements = []
+    for index, raw in enumerate(as_list(document["Statement"])):
+        if not isinstance(raw, dict):
+            raise PolicyError(f"{source}: statement {index} is not an object")
+        effect = raw.get("Effect")
+        if effect not in ("Allow", "Deny"):
+            raise PolicyError(f"{source}: statement {index} has no valid 'Effect'")
+        line = lines[index] if index < len(lines) else 1
+        statements.append(Statement(index=index, line=line, effect=effect, raw=raw))
+
+    version = document.get("Version")
+    return Policy(source=source, version=version, statements=tuple(statements))

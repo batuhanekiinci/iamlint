@@ -67,11 +67,24 @@ def _statement_lines(text: str) -> list[int]:
     return lines
 
 
+def _check_shapes(statement: dict[str, Any], where: str) -> None:
+    """Reject shapes that rules cannot interpret, rather than guess at their meaning."""
+    condition = statement.get("Condition", {})
+    if not isinstance(condition, dict) or not all(isinstance(b, dict) for b in condition.values()):
+        raise PolicyError(f"{where}: 'Condition' must map operators to objects")
+    for key in ("Principal", "NotPrincipal"):
+        principal = statement.get(key, "*")
+        if principal != "*" and not isinstance(principal, dict):
+            raise PolicyError(f"{where}: '{key}' must be \"*\" or an object")
+
+
 def parse_policy(text: str, source: str) -> Policy:
     try:
         document = json.loads(text)
     except json.JSONDecodeError as error:
         raise PolicyError(f"{source}: invalid JSON (line {error.lineno}: {error.msg})") from error
+    except RecursionError as error:
+        raise PolicyError(f"{source}: JSON is nested too deeply") from error
 
     document = _unwrap(document)
     if not isinstance(document, dict) or "Statement" not in document:
@@ -85,6 +98,7 @@ def parse_policy(text: str, source: str) -> Policy:
         effect = raw.get("Effect")
         if effect not in ("Allow", "Deny"):
             raise PolicyError(f"{source}: statement {index} has no valid 'Effect'")
+        _check_shapes(raw, f"{source}: statement {index}")
         line = lines[index] if index < len(lines) else 1
         statements.append(Statement(index=index, line=line, effect=effect, raw=raw))
 

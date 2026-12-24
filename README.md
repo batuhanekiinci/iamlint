@@ -66,7 +66,7 @@ permissions:
   security-events: write
 steps:
   - uses: actions/checkout@v7
-  - uses: batuhanekiinci/iamlint@v0.1.0
+  - uses: batuhanekiinci/iamlint@v0.1.1
     with:
       paths: infra/iam
   - uses: github/codeql-action/upload-sarif@v4
@@ -107,7 +107,7 @@ Decisions worth knowing:
 - **Rules are plain functions** from a policy to findings, so adding one does not touch the engine.
 - **Only an unconditional `Deny` on `*` cancels a grant.** Narrower denies are ignored: the tool
   would rather over-report than hide a permission.
-- **Negated and `...IfExists` condition operators do not count as restrictions**, because they can
+- **Negated, `...IfExists` and `ForAllValues` operators do not count as restrictions**, because they can
   match requests where the key is absent.
 
 ## Limitations

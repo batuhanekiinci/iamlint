@@ -223,11 +223,16 @@ def _principals(statement: Statement, kind: str) -> list[str]:
     return [str(p) for p in as_list(principal.get(kind))]
 
 
+def _matches_without_key(operator: str) -> bool:
+    lowered = operator.lower()
+    return "not" in lowered or lowered.endswith("ifexists") or lowered.startswith("forallvalues:")
+
+
 def _restricting_conditions(statement: Statement) -> bool:
     for operator, block in statement.condition.items():
         name = operator.lower().split(":")[-1]
-        # Negated and `IfExists` operators can match requests that lack the key.
-        if "not" in name or name.endswith("ifexists") or name == "null":
+        # Negated, `IfExists` and `ForAllValues` operators can match requests lacking the key.
+        if _matches_without_key(operator) or name == "null":
             continue
         for key, value in block.items():
             values = [str(v) for v in as_list(value)]
@@ -257,7 +262,7 @@ def github_oidc(policy: Policy) -> Iterator[Finding]:
         subjects = [
             str(v)
             for operator, block in s.condition.items()
-            if "not" not in operator.lower() and not operator.lower().endswith("ifexists")
+            if not _matches_without_key(operator)
             for key, value in block.items()
             if key.lower() == f"{GITHUB_OIDC}:sub"
             for v in as_list(value)

@@ -8,6 +8,8 @@ from functools import lru_cache
 
 from .models import Policy, Statement
 
+_EVERY_OF_TYPE = re.compile(r"[^:/]*[:/]\*")
+
 
 @lru_cache(maxsize=2048)
 def _compile(pattern: str) -> re.Pattern[str]:
@@ -32,13 +34,13 @@ def statement_covers(statement: Statement, action: str) -> bool:
 
 
 def is_broad_resource(resource: str) -> bool:
-    """`*`, or an ARN whose final segment is a bare wildcard (e.g. `role/*`)."""
+    """`*`, or an ARN covering every resource of a type (`role/*`, `function:*`)."""
     if resource == "*":
         return True
     if not resource.startswith("arn:"):
         return False
     tail = resource.split(":", 5)[-1]
-    return tail == "*" or (tail.endswith("/*") and tail.count("/") == 1)
+    return tail == "*" or _EVERY_OF_TYPE.fullmatch(tail) is not None
 
 
 def has_broad_resource(statement: Statement) -> bool:

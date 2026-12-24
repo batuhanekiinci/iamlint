@@ -85,3 +85,33 @@ def test_every_format_renders(fmt: str, tmp_path: Path) -> None:
 def test_list_rules(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--list-rules"]) == 0
     assert "IAM005" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[" * 100_000,
+        '{"Statement":{"Effect":"Allow","Condition":{"StringEquals":"x"}}}',
+        '{"Statement":{"Effect":"Allow","Condition":"x"}}',
+        '{"Statement":{"Effect":"Allow","Principal":["x"]}}',
+    ],
+)
+def test_malformed_shapes_exit_with_input_error(text: str, tmp_path: Path) -> None:
+    path = tmp_path / "p.json"
+    path.write_text(text, encoding="utf-8")
+    assert main([str(path)]) == 2
+
+
+def test_unwritable_output_is_an_error(tmp_path: Path) -> None:
+    assert main([str(EXAMPLES / "safe"), "-o", str(tmp_path / "no" / "r.txt")]) == 2
+
+
+@pytest.mark.parametrize("fmt", ["text", "markdown"])
+def test_control_characters_are_escaped(
+    fmt: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "p.json"
+    statement = '{"Sid":"a\\u001b[2J","Effect":"Allow","Principal":{"AWS":"*"},"Action":"s3:*"}'
+    path.write_text('{"Version":"2012-10-17","Statement":' + statement + "}", encoding="utf-8")
+    main([str(path), "-f", fmt])
+    assert chr(27) not in capsys.readouterr().out

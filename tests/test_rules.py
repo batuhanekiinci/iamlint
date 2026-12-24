@@ -157,3 +157,27 @@ def test_cross_account_trust() -> None:
 def test_old_policy_version() -> None:
     findings = lint(allow("s3:ListBucket", "arn:aws:s3:::b"), version="2008-10-17")
     assert ids(findings) == {"POL001"}
+
+
+@pytest.mark.parametrize(
+    "resource",
+    [
+        "arn:aws:lambda:eu-west-1:111122223333:function:*",
+        "arn:aws:secretsmanager:eu-west-1:111122223333:secret:*",
+    ],
+)
+def test_colon_delimited_wildcards_are_broad(resource: str) -> None:
+    assert is_broad_resource(resource)
+    assert not is_broad_resource(resource[:-1] + "orders")
+
+
+def test_escalation_on_every_function_is_reported() -> None:
+    resource = "arn:aws:lambda:eu-west-1:111122223333:function:*"
+    assert "IAM005" in ids(lint(allow("lambda:UpdateFunctionCode", resource)))
+
+
+def test_for_all_values_does_not_restrict_a_public_principal() -> None:
+    condition = {"ForAllValues:StringEquals": {"aws:PrincipalOrgID": "o-abc"}}
+    statement = allow("s3:GetObject", "arn:aws:s3:::b/*", Principal="*", Condition=condition)
+    [finding] = [f for f in lint(statement) if f.rule_id == "TRUST001"]
+    assert finding.severity is Severity.CRITICAL

@@ -24,6 +24,11 @@ _SECURITY_SEVERITY = {
 }
 
 
+def _safe(text: str) -> str:
+    """Policy values are untrusted: never send their control characters to a terminal."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
+
+
 def _summary(findings: Sequence[Finding]) -> str:
     if not findings:
         return "No findings."
@@ -41,8 +46,8 @@ def to_text(findings: Sequence[Finding]) -> str:
         where = f"{f.source}:{f.line}" + (f" (Sid {f.sid})" if f.sid else "")
         blocks.append(
             f"{f.severity.name:<8} {f.rule_id:<8} {f.title}\n"
-            f"         {where}\n"
-            f"         {f.message}\n"
+            f"         {_safe(where)}\n"
+            f"         {_safe(f.message)}\n"
             f"         Fix: {f.remediation}"
         )
     return "\n\n".join([*blocks, _summary(findings)])
@@ -68,7 +73,7 @@ def to_json(findings: Sequence[Finding]) -> str:
 
 def to_markdown(findings: Sequence[Finding]) -> str:
     def cell(text: str) -> str:
-        return text.replace("|", "\\|").replace("\n", " ")
+        return _safe(text.replace("\n", " ")).replace("|", "\\|")
 
     lines = ["## iamlint report", "", _summary(findings)]
     if findings:

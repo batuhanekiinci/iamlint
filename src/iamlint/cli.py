@@ -103,7 +103,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     findings.sort(key=lambda f: (-f.severity, f.source, f.line, f.rule_id))
     report = FORMATS[args.format](findings)
     if args.output:
-        Path(args.output).write_text(report + "\n", encoding="utf-8")
+        try:
+            Path(args.output).write_text(report + "\n", encoding="utf-8")
+        except OSError as error:
+            log.error("cannot write report: %s", error)
+            return EXIT_ERROR
     else:
         print(report)
 

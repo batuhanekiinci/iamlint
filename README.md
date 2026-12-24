@@ -65,11 +65,11 @@ permissions:
   contents: read
   security-events: write
 steps:
-  - uses: actions/checkout@v4
-  - uses: batuhanekiinci/iamlint@main
+  - uses: actions/checkout@v7
+  - uses: batuhanekiinci/iamlint@v0.1.0
     with:
       paths: infra/iam
-  - uses: github/codeql-action/upload-sarif@v3
+  - uses: github/codeql-action/upload-sarif@v4
     if: always()
     with:
       sarif_file: iamlint.sarif

@@ -144,6 +144,34 @@ def test_github_oidc_subject(subject: str | None, severity: Severity | None) -> 
     assert found == ([severity] if severity else [])
 
 
+@pytest.mark.parametrize("operator", ["Null", "null"])
+@pytest.mark.parametrize("value", ["false", False, "true"])
+def test_github_oidc_null_check_does_not_scope_the_subject(operator: str, value: Any) -> None:
+    # `Null` only tests whether `sub` is present; every GitHub token carries one.
+    statement = {
+        "Effect": "Allow",
+        "Principal": {"Federated": OIDC},
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {operator: {SUB: value}},
+    }
+    found = [f.severity for f in lint(statement) if f.rule_id == "TRUST002"]
+    assert found == [Severity.CRITICAL]
+
+
+@pytest.mark.parametrize(
+    ("subject", "expected"),
+    [("repo:acme/app:ref:refs/heads/main", []), ("repo:acme/*", [Severity.HIGH])],
+)
+def test_github_oidc_null_check_beside_a_subject(subject: str, expected: list[Severity]) -> None:
+    statement = {
+        "Effect": "Allow",
+        "Principal": {"Federated": OIDC},
+        "Action": "sts:AssumeRoleWithWebIdentity",
+        "Condition": {"Null": {SUB: "false"}, "StringLike": {SUB: subject}},
+    }
+    assert [f.severity for f in lint(statement) if f.rule_id == "TRUST002"] == expected
+
+
 def test_cross_account_trust() -> None:
     trust = {
         "Effect": "Allow",

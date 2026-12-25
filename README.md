@@ -70,7 +70,7 @@ permissions:
   security-events: write
 steps:
   - uses: actions/checkout@v7
-  - uses: batuhanekiinci/iamlint@v0.1.2
+  - uses: batuhanekiinci/iamlint@v0.1.3
     with:
       paths: infra/iam
   - uses: github/codeql-action/upload-sarif@v4

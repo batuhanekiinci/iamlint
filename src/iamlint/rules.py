@@ -271,7 +271,8 @@ def github_oidc(policy: Policy) -> Iterator[Finding]:
         subjects = [
             str(v)
             for operator, block in s.condition.items()
-            if not _matches_without_key(operator)
+            # `Null` only tests that the key exists, so it does not name a repository.
+            if not _matches_without_key(operator) and operator.lower() != "null"
             for key, value in block.items()
             if key.lower() == f"{GITHUB_OIDC}:sub"
             for v in as_list(value)

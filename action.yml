@@ -25,5 +25,6 @@ runs:
         IAMLINT_FAIL_ON: ${{ inputs.fail-on }}
         IAMLINT_SARIF: ${{ inputs.sarif-file }}
       run: |
-        read -r -a paths <<< "$IAMLINT_PATHS"
+        # -d '' reads every line, so a multi-line `paths` value is not cut after the first.
+        read -r -d '' -a paths <<< "$IAMLINT_PATHS" || true
         python3 -m iamlint "${paths[@]}" --format sarif --output "$IAMLINT_SARIF" --fail-on "$IAMLINT_FAIL_ON"

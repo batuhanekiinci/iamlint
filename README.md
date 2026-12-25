@@ -58,6 +58,10 @@ iamlint --list-rules
 | 1 | At least one finding at or above `--fail-on` |
 | 2 | Bad input. A file that cannot be read never counts as clean |
 
+When an input cannot be analysed, text, JSON and Markdown reports are marked incomplete and no
+SARIF report is written, so that a partial scan cannot close open code scanning alerts. A SARIF
+file left over from an earlier run is not touched.
+
 ### GitHub Actions
 
 ```yaml
@@ -66,7 +70,7 @@ permissions:
   security-events: write
 steps:
   - uses: actions/checkout@v7
-  - uses: batuhanekiinci/iamlint@v0.1.1
+  - uses: batuhanekiinci/iamlint@v0.1.2
     with:
       paths: infra/iam
   - uses: github/codeql-action/upload-sarif@v4

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -115,3 +116,80 @@ def test_control_characters_are_escaped(
     path.write_text('{"Version":"2012-10-17","Statement":' + statement + "}", encoding="utf-8")
     main([str(path), "-f", fmt])
     assert chr(27) not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"Statement":{"Effect":"Allow","Actions":"*","Resource":"*"}}',
+        '{"Statement":' + "1" * 5000 + "}",
+        json.dumps({"Policy": "[" * 100_000}),
+    ],
+)
+def test_bad_input_never_passes_or_crashes(text: str, tmp_path: Path) -> None:
+    path = tmp_path / "p.json"
+    path.write_text(text, encoding="utf-8")
+    assert main([str(path)]) == 2
+
+
+def test_stdin_is_decoded_as_utf8_with_bom(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = io.BytesIO(ADMIN.encode("utf-8-sig"))
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(raw, encoding="cp1252"))
+    assert main(["-"]) == 1
+
+
+def test_oversized_stdin_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(ADMIN + " " * 2 * 1024 * 1024))
+    assert main(["-"]) == 2
+
+
+def test_characters_outside_the_console_encoding(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "p.json"
+    path.write_text(ADMIN.replace('"Effect"', '"Sid":"\\u6f22","Effect"'), encoding="utf-8")
+    raw = io.BytesIO()
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    assert main([str(path)]) == 1
+    sys.stdout.flush()
+    assert b"\\u6f22" in raw.getvalue()
+
+
+def test_sarif_locations_are_valid_uris(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "a b.json"
+    path.write_text(ADMIN, encoding="utf-8")
+    for given, expected in (("a b.json", "a%20b.json"), (str(path), path.as_uri())):
+        main([given, "-f", "sarif"])
+        results = json.loads(capsys.readouterr().out)["runs"][0]["results"]
+        location = results[0]["locations"][0]["physicalLocation"]
+        assert location["artifactLocation"]["uri"] == expected
+
+
+@pytest.mark.parametrize("fmt", ["text", "markdown", "json"])
+@pytest.mark.parametrize("readable", [None, '{"Version":"2012-10-17","Statement":[]}', ADMIN])
+def test_partial_analysis_is_never_reported_as_clean(
+    fmt: str, readable: str | None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "broken.json").write_text("{", encoding="utf-8")
+    if readable:
+        (tmp_path / "ok.json").write_text(readable, encoding="utf-8")
+    assert main([str(tmp_path), "-f", fmt]) == 2
+    out = capsys.readouterr().out
+    assert "No findings." not in out
+    assert ('"incomplete": true' if fmt == "json" else "INCOMPLETE: 1 input(s)") in out
+    assert ("IAM001" in out) is (readable == ADMIN)
+
+
+def test_partial_analysis_writes_no_sarif(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "broken.json").write_text("{", encoding="utf-8")
+    (tmp_path / "ok.json").write_text(ADMIN, encoding="utf-8")
+    out = tmp_path / "r.sarif"
+    assert main([str(tmp_path), "-f", "sarif", "-o", str(out)]) == 2
+    assert not out.exists()
+    assert main([str(tmp_path), "-f", "sarif"]) == 2
+    assert capsys.readouterr().out == ""

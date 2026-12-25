@@ -69,6 +69,9 @@ def _statement_lines(text: str) -> list[int]:
 
 def _check_shapes(statement: dict[str, Any], where: str) -> None:
     """Reject shapes that rules cannot interpret, rather than guess at their meaning."""
+    # Without either one, a misspelt key such as "Actions" would be reported as clean.
+    if "Action" not in statement and "NotAction" not in statement:
+        raise PolicyError(f"{where}: needs 'Action' or 'NotAction'")
     condition = statement.get("Condition", {})
     if not isinstance(condition, dict) or not all(isinstance(b, dict) for b in condition.values()):
         raise PolicyError(f"{where}: 'Condition' must map operators to objects")
@@ -85,8 +88,13 @@ def parse_policy(text: str, source: str) -> Policy:
         raise PolicyError(f"{source}: invalid JSON (line {error.lineno}: {error.msg})") from error
     except RecursionError as error:
         raise PolicyError(f"{source}: JSON is nested too deeply") from error
+    except ValueError as error:  # e.g. an integer beyond Python's digit limit
+        raise PolicyError(f"{source}: invalid JSON ({error})") from error
 
-    document = _unwrap(document)
+    try:
+        document = _unwrap(document)
+    except (ValueError, RecursionError) as error:
+        raise PolicyError(f"{source}: cannot decode the embedded policy document") from error
     if not isinstance(document, dict) or "Statement" not in document:
         raise PolicyError(f"{source}: not an IAM policy (no 'Statement' element)")
 

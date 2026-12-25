@@ -198,8 +198,7 @@ def pass_role(policy: Policy) -> Iterator[Finding]:
     for s in broad_grants(policy, "iam:PassRole"):
         if _is_admin(s):
             continue
-        keys = {key.lower() for block in s.condition.values() for key in block}
-        if "iam:passedtoservice" not in keys:
+        if "iam:passedtoservice" not in _required_keys(s):
             message = "Any role in scope can be handed to any AWS service."
             yield _finding("IAM006", Severity.HIGH, message, policy, s)
 
@@ -226,6 +225,16 @@ def _principals(statement: Statement, kind: str) -> list[str]:
 def _matches_without_key(operator: str) -> bool:
     lowered = operator.lower()
     return "not" in lowered or lowered.endswith("ifexists") or lowered.startswith("forallvalues:")
+
+
+def _required_keys(statement: Statement) -> set[str]:
+    """Condition keys that a request must carry with a matching value."""
+    return {
+        key.lower()
+        for operator, block in statement.condition.items()
+        if not _matches_without_key(operator) and operator.lower() != "null"
+        for key in block
+    }
 
 
 def _restricting_conditions(statement: Statement) -> bool:
@@ -287,8 +296,7 @@ def cross_account(policy: Policy) -> Iterator[Finding]:
         accounts = [p for p in _principals(s, "AWS") if p != "*"]
         if not accounts or _restricting_conditions(s):
             continue
-        keys = {key.lower() for block in s.condition.values() for key in block}
-        if "sts:externalid" not in keys:
+        if "sts:externalid" not in _required_keys(s):
             message = f"Trusts {', '.join(accounts)}; only matters if that is another account."
             yield _finding("TRUST003", Severity.LOW, message, policy, s)
 

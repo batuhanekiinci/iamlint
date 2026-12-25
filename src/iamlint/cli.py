@@ -41,12 +41,27 @@ def _collect(paths: Sequence[str]) -> list[str]:
 
 def _read(name: str) -> str:
     if name == "-":
-        return sys.stdin.read(MAX_BYTES + 1)
+        return _read_stdin()
     path = Path(name)
     if path.stat().st_size > MAX_BYTES:
         raise PolicyError(f"{name}: larger than {MAX_BYTES} bytes")
     # utf-8-sig: PowerShell redirection writes a byte order mark.
     return path.read_text(encoding="utf-8-sig")
+
+
+def _read_stdin() -> str:
+    # Read bytes so that the result does not depend on the console code page.
+    stream = getattr(sys.stdin, "buffer", sys.stdin)
+    data = stream.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise PolicyError(f"-: larger than {MAX_BYTES} bytes")
+    return data.decode("utf-8-sig") if isinstance(data, bytes) else data
+
+
+def _print(text: str) -> None:
+    # A redirected Windows console may be unable to encode characters found in a policy.
+    encoding = sys.stdout.encoding or "utf-8"
+    print(text.encode(encoding, "backslashreplace").decode(encoding))
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -86,7 +101,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error(f"unknown rule id(s): {', '.join(sorted(unknown))}")
 
     findings: list[Finding] = []
-    failed = False
+    unread = 0
     try:
         files = _collect(args.paths)
     except PolicyError as error:
@@ -98,10 +113,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             findings += analyze(parse_policy(_read(name), name), ignore)
         except (PolicyError, OSError, UnicodeDecodeError) as error:
             log.error("%s", error)
-            failed = True
+            unread += 1
 
     findings.sort(key=lambda f: (-f.severity, f.source, f.line, f.rule_id))
-    report = FORMATS[args.format](findings)
+    if unread and args.format == "sarif":
+        log.error("no SARIF report written: %d input(s) could not be analysed", unread)
+        return EXIT_ERROR
+    report = FORMATS[args.format](findings, unread)
     if args.output:
         try:
             Path(args.output).write_text(report + "\n", encoding="utf-8")
@@ -109,10 +127,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             log.error("cannot write report: %s", error)
             return EXIT_ERROR
     else:
-        print(report)
+        _print(report)
 
     # An unreadable file must never look like a clean result.
-    if failed:
+    if unread:
         return EXIT_ERROR
     if args.fail_on != "never":
         threshold = Severity.parse(args.fail_on)

@@ -181,3 +181,18 @@ def test_for_all_values_does_not_restrict_a_public_principal() -> None:
     statement = allow("s3:GetObject", "arn:aws:s3:::b/*", Principal="*", Condition=condition)
     [finding] = [f for f in lint(statement) if f.rule_id == "TRUST001"]
     assert finding.severity is Severity.CRITICAL
+
+
+@pytest.mark.parametrize(
+    "operator", ["StringNotEquals", "StringEqualsIfExists", "ForAllValues:StringEquals", "Null"]
+)
+def test_non_restricting_operators_do_not_satisfy_required_keys(operator: str) -> None:
+    passed = allow("iam:PassRole", Condition={operator: {"iam:PassedToService": "x"}})
+    assert "IAM006" in ids(lint(passed))
+    trust = {
+        "Effect": "Allow",
+        "Principal": {"AWS": "arn:aws:iam::999988887777:root"},
+        "Action": "sts:AssumeRole",
+        "Condition": {operator: {"sts:ExternalId": "x"}},
+    }
+    assert "TRUST003" in ids(lint(trust))

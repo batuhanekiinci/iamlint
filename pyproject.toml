@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "iamlint"
-version = "0.1.1"
+version = "0.1.2"
 description = "Offline security linter for AWS IAM policies with SARIF output"
 readme = "README.md"
 license = "MIT"

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
+from pathlib import PurePath
+from urllib.parse import quote
 
 from . import __version__
 from .models import Finding, Severity
@@ -29,18 +31,21 @@ def _safe(text: str) -> str:
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
-def _summary(findings: Sequence[Finding]) -> str:
+def _summary(findings: Sequence[Finding], unread: int) -> str:
+    # A partial result must never read as a clean one.
+    incomplete = f"INCOMPLETE: {unread} input(s) could not be analysed." if unread else ""
     if not findings:
-        return "No findings."
+        return incomplete or "No findings."
     counts = [
         f"{n} {severity.name.lower()}"
         for severity in sorted(Severity, reverse=True)
         if (n := sum(f.severity == severity for f in findings))
     ]
-    return f"{len(findings)} finding(s): {', '.join(counts)}"
+    total = f"{len(findings)} finding(s): {', '.join(counts)}"
+    return f"{total}\n{incomplete}" if incomplete else total
 
 
-def to_text(findings: Sequence[Finding]) -> str:
+def to_text(findings: Sequence[Finding], unread: int = 0) -> str:
     blocks = []
     for f in findings:
         where = f"{f.source}:{f.line}" + (f" (Sid {f.sid})" if f.sid else "")
@@ -50,10 +55,10 @@ def to_text(findings: Sequence[Finding]) -> str:
             f"         {_safe(f.message)}\n"
             f"         Fix: {f.remediation}"
         )
-    return "\n\n".join([*blocks, _summary(findings)])
+    return "\n\n".join([*blocks, _summary(findings, unread)])
 
 
-def to_json(findings: Sequence[Finding]) -> str:
+def to_json(findings: Sequence[Finding], unread: int = 0) -> str:
     payload = [
         {
             "rule_id": f.rule_id,
@@ -68,14 +73,17 @@ def to_json(findings: Sequence[Finding]) -> str:
         }
         for f in findings
     ]
-    return json.dumps({"findings": payload}, indent=2)
+    document: dict[str, object] = {"findings": payload}
+    if unread:
+        document |= {"incomplete": True, "unanalysed_inputs": unread}
+    return json.dumps(document, indent=2)
 
 
-def to_markdown(findings: Sequence[Finding]) -> str:
+def to_markdown(findings: Sequence[Finding], unread: int = 0) -> str:
     def cell(text: str) -> str:
         return _safe(text.replace("\n", " ")).replace("|", "\\|")
 
-    lines = ["## iamlint report", "", _summary(findings)]
+    lines = ["## iamlint report", "", _summary(findings, unread)]
     if findings:
         lines += ["", "| Severity | Rule | Location | Detail |", "| --- | --- | --- | --- |"]
         lines += [
@@ -86,7 +94,16 @@ def to_markdown(findings: Sequence[Finding]) -> str:
     return "\n".join(lines)
 
 
-def to_sarif(findings: Sequence[Finding]) -> str:
+def _uri(source: str) -> str:
+    path = PurePath(source)
+    return path.as_uri() if path.is_absolute() else quote(path.as_posix())
+
+
+def to_sarif(findings: Sequence[Finding], unread: int = 0) -> str:
+    # GitHub code scanning has no supported way to mark a run as partial and would treat
+    # missing results as fixed, so refuse to produce one.
+    if unread:
+        raise ValueError("SARIF cannot describe an incomplete analysis")
     worst: dict[str, Severity] = {}
     for f in findings:
         worst[f.rule_id] = max(f.severity, worst.get(f.rule_id, f.severity))
@@ -110,7 +127,7 @@ def to_sarif(findings: Sequence[Finding]) -> str:
             "locations": [
                 {
                     "physicalLocation": {
-                        "artifactLocation": {"uri": f.source.replace("\\", "/")},
+                        "artifactLocation": {"uri": _uri(f.source)},
                         "region": {"startLine": f.line},
                     }
                 }
@@ -133,7 +150,7 @@ def to_sarif(findings: Sequence[Finding]) -> str:
     )
 
 
-FORMATS: dict[str, Callable[[Sequence[Finding]], str]] = {
+FORMATS: dict[str, Callable[[Sequence[Finding], int], str]] = {
     "text": to_text,
     "json": to_json,
     "markdown": to_markdown,
